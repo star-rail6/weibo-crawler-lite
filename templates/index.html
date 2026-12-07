@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>微博关键词爬虫</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234f46e5'/%3E%3Ctext x='32' y='44' font-size='36' text-anchor='middle' fill='white' font-family='sans-serif'%3EW%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">微</div>
+      <div>
+        <h1>微博关键词爬虫</h1>
+        <p>基于限定时间范围的关键词爬虫 可导出为CSV文件  </p>
+      </div>
+    </div>
+    <span class="badge">网页版</span>
+  </header>
+
+  <main class="layout">
+    <!-- ==================== 左侧：设置 ==================== -->
+    <section class="card form-card">
+      <h2>采集设置</h2>
+
+      <form id="form" autocomplete="off">
+        <div class="field">
+          <label for="keyword">关键词 <span class="required">*</span></label>
+          <input id="keyword" type="text" maxlength="60" placeholder="例如：人工智能、考研、Python">
+          <p class="hint">支持 <code>#话题#</code>；空格表示多个词同时包含。</p>
+        </div>
+
+        <div class="field">
+          <label>发布时间 <span class="required">*</span></label>
+          <div class="dates">
+            <input id="startDate" type="date" value="{{ default_start }}" max="{{ today }}">
+            <span>至</span>
+            <input id="endDate" type="date" value="{{ default_end }}" max="{{ today }}">
+          </div>
+          <p class="hint">最长 31 天；按天采集，每天由用户自行决定采集页数</p>
+        </div>
+
+        <div class="field">
+          <label for="cookie">微博 Cookie <span class="required">*</span></label>
+          <textarea id="cookie" rows="3" spellcheck="false"
+                    placeholder="登录 weibo.com 后，从浏览器开发者工具复制 Cookie 粘贴到这里"></textarea>
+
+          <details class="guide">
+            <summary>如何获取 Cookie？（点开看步骤）</summary>
+            <ol>
+              <li>用 Chrome 或 Edge 打开 <code>https://weibo.com</code> 并登录。</li>
+              <li>按 <kbd>F12</kbd> 打开开发者工具，切换到 <b>Network（网络）</b>。</li>
+              <li>点击页面左上角的刷新页面旋钮（不同浏览器位置不一样），随后Network列表内会出现 <code>weibo.com</code> 请求。</li>
+              <li>在该请求 <b>Headers → Request Headers</b> 中找到 <code>Cookie</code>，复制它后面的整行值。</li>
+              <li>粘贴到上面的输入框，然后点击“开始爬取”。</li>
+            </ol>
+            <p class="guide-note">
+              Cookie 就是登录凭证，只在本机内存中使用，不写日志、不上传；关闭服务后需要重新粘贴。
+            </p>
+          </details>
+        </div>
+
+        <div class="field">
+          <label for="maxPages">每天最多页数</label>
+          <input id="maxPages" type="number" min="1" max="20" value="5">
+          <p class="hint">1–20 页，默认 5 页；页数越多越全，随之耗时更久。</p>
+        </div>
+
+        <div class="actions">
+          <button type="submit" id="startBtn" class="primary">开始爬取</button>
+          <button type="button" id="stopBtn" class="danger" disabled>停止</button>
+        </div>
+        <p id="formMsg" class="form-msg"></p>
+      </form>
+    </section>
+
+    <!-- ==================== 右侧：进度与结果 ==================== -->
+    <section class="right">
+      <div class="card status-card">
+        <div class="status-head">
+          <h2>采集进度</h2>
+          <span id="statusBadge" class="status idle">等待开始</span>
+        </div>
+
+        <div class="stats">
+          <div class="stat">
+            <span>已采集</span>
+            <b id="statCount">0</b><small>条</small>
+          </div>
+          <div class="stat">
+            <span>已请求</span>
+            <b id="statPages">0</b><small>页</small>
+          </div>
+          <div class="stat">
+            <span>已用时</span>
+            <b id="statElapsed">00:00</b>
+          </div>
+          <div class="stat accent">
+            <span>预计剩余</span>
+            <b id="statEta">--:--</b>
+          </div>
+        </div>
+
+        <div class="progress-track"><div id="bar" class="progress-bar"></div></div>
+        <div class="progress-info">
+          <span id="progressText">0%</span>
+          <span id="stageText">等待开始</span>
+        </div>
+        <p class="eta-hint" id="etaHint">预计剩余按“每天最多页数”粗略估算。</p>
+
+        <div id="errorBox" class="error hidden"></div>
+      </div>
+
+      <div class="card result-card">
+        <div class="result-head">
+          <h2>采集结果 <span id="count" class="count">0</span></h2>
+          <button type="button" id="exportBtn" class="export" disabled>导出 CSV</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="w-time">发布时间</th>
+                <th class="w-author">作者</th>
+                <th>内容</th>
+                <th class="w-num">转发</th>
+                <th class="w-num">评论</th>
+                <th class="w-num">赞</th>
+                <th class="w-link">链接</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+
+          <div id="empty" class="empty">
+            <div class="empty-icon">📄</div>
+            <p>还没有数据</p>
+            <span>填写左侧信息并点击“开始爬取”，结果会实时出现在这里</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    仅供 Python 课程展示与研究使用，请遵守微博用户协议与相关法律法规。
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
